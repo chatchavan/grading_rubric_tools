@@ -253,6 +253,7 @@ Example:
                     <button class="btn clear" onclick="clearLocalStorage()">🗑️ Clear</button>
                     <button class="btn" onclick="foldAll()">Fold All</button>
                     <button class="btn" onclick="unfoldAll()">Unfold All</button>
+                    <button class="btn" onclick="copyForPages(event)" title="Copy as nested bullet lists to paste into Apple Pages">📋 Copy for Pages</button>
                 </div>
                 <div class="preview-content" id="preview">
                     <div class="empty-state">
@@ -599,6 +600,82 @@ Example:
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
+        }
+
+        // Copy the editor's bullets as nested HTML lists (plus plain-text fallback)
+        // so that pasting into Apple Pages produces real hierarchical bullets.
+        function markdownBulletsToHtml(markdownText) {
+            const items = [];
+            markdownText.split('\n').forEach(line => {
+                if (!line.trim()) return;
+                const m = line.match(/^([\t ]*)[-*+]\s+(.*)$/);
+                if (m) {
+                    const indent = m[1].replace(/\t/g, '  ').length;
+                    items.push({ level: Math.floor(indent / 2), text: m[2].trim() });
+                } else if (items.length) {
+                    // Continuation line: append to the previous item
+                    items[items.length - 1].text += ' ' + line.trim();
+                } else {
+                    items.push({ level: 0, text: line.trim() });
+                }
+            });
+
+            let html = '';
+            let depth = -1;
+            items.forEach(item => {
+                const level = Math.min(item.level, depth + 1);
+                if (level > depth) {
+                    html += '<ul>'.repeat(level - depth);
+                } else {
+                    html += '</li>';
+                    for (let d = depth; d > level; d--) html += '</ul></li>';
+                }
+                html += '<li>' + escapeHtml(item.text);
+                depth = level;
+            });
+            for (let d = depth; d >= 0; d--) html += '</li></ul>';
+            return { html, items };
+        }
+
+        async function copyForPages(evt) {
+            const btn = evt && evt.currentTarget;
+            const { html, items } = markdownBulletsToHtml(document.getElementById('editor').value);
+            if (!items.length) {
+                alert('Nothing to copy: the editor is empty.');
+                return;
+            }
+            const plain = items.map(i => '\t'.repeat(i.level) + '• ' + i.text).join('\n');
+            const fullHtml = '<html><body>' + html + '</body></html>';
+
+            let ok = false;
+            try {
+                if (navigator.clipboard && window.ClipboardItem) {
+                    await navigator.clipboard.write([new ClipboardItem({
+                        'text/html': new Blob([fullHtml], { type: 'text/html' }),
+                        'text/plain': new Blob([plain], { type: 'text/plain' })
+                    })]);
+                    ok = true;
+                }
+            } catch (e) {
+                console.warn('Clipboard API failed, falling back:', e);
+            }
+            if (!ok) {
+                // Fallback: intercept a copy event and set both flavours
+                const onCopy = e => {
+                    e.preventDefault();
+                    e.clipboardData.setData('text/html', fullHtml);
+                    e.clipboardData.setData('text/plain', plain);
+                };
+                document.addEventListener('copy', onCopy);
+                ok = document.execCommand('copy');
+                document.removeEventListener('copy', onCopy);
+            }
+
+            if (btn) {
+                const originalText = btn.innerHTML;
+                btn.innerHTML = ok ? '✅ Copied' : '⚠️ Copy failed';
+                setTimeout(() => { btn.innerHTML = originalText; }, 1200);
+            }
         }
 
         function updatePreview() {
