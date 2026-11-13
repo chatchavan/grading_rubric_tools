@@ -425,6 +425,12 @@ Example:
             });
         }
 
+        function unfoldAll() {
+            document.querySelectorAll('.fold-triangle').forEach(t => t.classList.remove('collapsed'));
+            document.querySelectorAll('.criterion-options').forEach(o => o.classList.remove('collapsed'));
+            document.querySelectorAll('.criterion-score, .criterion-summary').forEach(el => el.style.display = 'none');
+        }
+
         // Local Storage Functions
         function saveToLocalStorage() {
             try {
