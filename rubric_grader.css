@@ -381,6 +381,10 @@ h1 {
 /* "**Head**: description" format — head inherits bold, description is lighter */
 .criterion-head { font-weight: 600; }
 
+/* links in the rubric text: readable on the dark header and on a selected option */
+.criterion-header a,
+.option.selected label a { color: inherit; }
+
 .criterion-desc {
     font-weight: 400;
     opacity: 0.82;

@@ -61,7 +61,7 @@ function parseMarkdownRubric(markdownText) {
 
             // Start new criterion
             currentCriterion = {
-                name: line.substring(2).replace(':', '').trim(),
+                name: line.substring(2).replace(/:(?!\/\/)/, '').trim(), // first colon, but not the one of a URL
                 options: []
             };
         }
@@ -130,6 +130,7 @@ function loadRubricFile() {
 
 
 function initializeRubric() {
+    const { renderInline } = RubricTextEditor; // Markdown → escaped HTML
     const container = document.getElementById('criteriaContainer');
     container.innerHTML = '';
 
@@ -140,8 +141,8 @@ function initializeRubric() {
         criterionDiv.innerHTML = `
             <div class="criterion-header">${(({ head, description }) =>
                 description
-                    ? `<span class="criterion-head">${head}</span><span class="criterion-desc">${description}</span>`
-                    : head
+                    ? `<span class="criterion-head">${renderInline(head)}</span><span class="criterion-desc">${renderInline(description)}</span>`
+                    : renderInline(head)
             )(parseCriterionName(criterion.name))}</div>
             <div class="criterion-options">
                 ${criterion.options.map((option, optionIndex) => `
@@ -153,7 +154,7 @@ function initializeRubric() {
                                onchange="updateScore()">
                         <div class="score-badge">${option.score}</div>
                         <label for="criterion_${criterionIndex}_${optionIndex}">
-                            ${option.text}
+                            ${renderInline(option.text)}
                         </label>
                     </div>
                 `).join('')}

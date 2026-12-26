@@ -26,11 +26,12 @@ jobs:
 
       - name: Build site
         run: |
-          mkdir -p _site/js  _site/doc
+          mkdir -p _site/js _site/lib-local _site/doc
 
           # Copy app files
           cp rubric_grader.html rubric_grader.css rubric_editor.html _site/
           cp js/*.js _site/js/
+          cp lib-local/*.js _site/lib-local/
           cp doc/*.png _site/doc/
 
           # Compile README.md → index.html

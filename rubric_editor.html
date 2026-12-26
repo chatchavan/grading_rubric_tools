@@ -426,6 +426,8 @@ Example:
 
         function renderRubric(rubric) {
             if (rubric.length === 0) {
+                document.getElementById('totalScore').textContent = 'Total Maximum Score: 0 points';
+                window.totalMaxScore = 0;
                 return '<div class="empty-state">Start typing in the editor to see your rubric preview here...</div>';
             }
 
@@ -705,10 +707,11 @@ Example:
             }
         }
 
-        function escapeHtml(text) {
+        // Text without its Markdown marks, for the plain-text copy
+        function plainText(markdownText) {
             const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+            div.innerHTML = RubricTextEditor.renderInline(markdownText);
+            return div.textContent;
         }
 
         // Copy the editor's bullets as nested HTML lists (plus plain-text fallback)
@@ -739,7 +742,7 @@ Example:
                     html += '</li>';
                     for (let d = depth; d > level; d--) html += '</ul></li>';
                 }
-                html += '<li>' + escapeHtml(item.text);
+                html += '<li>' + RubricTextEditor.renderInline(item.text);
                 depth = level;
             });
             for (let d = depth; d >= 0; d--) html += '</li></ul>';
@@ -753,7 +756,7 @@ Example:
                 alert('Nothing to copy: the editor is empty.');
                 return;
             }
-            const plain = items.map(i => '\t'.repeat(i.level) + '• ' + i.text).join('\n');
+            const plain = items.map(i => '\t'.repeat(i.level) + '• ' + plainText(i.text)).join('\n');
             const fullHtml = '<html><body>' + html + '</body></html>';
 
             let ok = false;
