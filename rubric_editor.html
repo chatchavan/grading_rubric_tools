@@ -41,19 +41,49 @@
             font-size: 0.9em;
         }
 
+        /* Text editor (CodeMirror; look of the Notes panel in discussion-exam-processor) */
         #editor {
+            --faint: #8991a1;
             flex: 1;
-            border: none;
-            resize: none;
-            padding: 15px;
-            font-family: 'Courier New', monospace;
-            font-size: 13px;
-            line-height: 1.4;
-            background: #fafafa;
+            min-height: 300px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #editor .cm-editor {
+            flex: 1;
+            min-height: 0;
+            font-size: 14px;
+            color: #1b1e27;
+        }
+
+        #editor .cm-editor.cm-focused {
             outline: none;
+        }
+
+        #editor .cm-scroller {
+            font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+            line-height: 1.55;
+        }
+
+        #editor .cm-content {
+            padding: 8px 14px 8px 10px;
+        }
+
+        #editor .cm-activeLine {
+            background: #f3f6fb;
+        }
+
+        /* wrapped lines start under the text after the bullet (--hang = width of blanks and marker) */
+        #editor .cm-line.cm-hang {
+            padding-left: calc(6px + var(--hang));
+            text-indent: calc(-1 * var(--hang));
+        }
+
+        #editor .cm-indent {
+            display: inline-block;
             white-space: pre;
-            overflow-wrap: normal;
-            overflow-x: scroll;
+            text-indent: 0;
         }
 
         .preview-pane {
@@ -108,6 +138,19 @@
             font-weight: bold;
             font-size: 1em;
             color: #2c3e50;
+        }
+
+        /* "**Head**: description": only the marked part is bold, as in the grader */
+        .criterion-name:has(strong) {
+            font-weight: normal;
+        }
+
+        .preview-content code {
+            font-family: ui-monospace, Menlo, Consolas, monospace;
+            font-size: 0.9em;
+            background: #e9ecef;
+            border-radius: 3px;
+            padding: 0 3px;
         }
 
         .criterion-score {
@@ -212,7 +255,62 @@
             margin-top: 50px;
         }
 
+        /* The page fills the window and each pane scrolls by itself, so the total score is always in view */
+        @media screen and (min-width: 769px) {
+            body {
+                box-sizing: border-box;
+                height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+
+            .container {
+                flex: 1;
+                min-height: 0;
+                width: 100%;
+                display: flex;
+                flex-direction: column;
+            }
+
+            .editor-container {
+                flex: 1;
+                min-height: 0;
+            }
+
+            .editor-pane,
+            .preview-pane,
+            #editor {
+                min-width: 0;
+                min-height: 0;
+            }
+
+            .preview-pane {
+                display: flex;
+                flex-direction: column;
+            }
+
+            .preview-content {
+                flex: 1;
+                min-height: 0;
+            }
+        }
+
         @media (max-width: 768px) {
+            /* stacked panes: the page scrolls and the total score sticks to the bottom of the window */
+            .container {
+                overflow: clip; /* "hidden" would disable sticky */
+            }
+
+            #editor {
+                isolation: isolate; /* keeps the editor's layers below the total score */
+            }
+
+            .total-score {
+                position: sticky;
+                bottom: 0;
+                z-index: 1;
+            }
+
             .editor-container {
                 flex-direction: column;
             }
@@ -233,16 +331,7 @@
         <div class="editor-container">
             <div class="editor-pane">
                 <div class="pane-header">Editor</div>
-                <textarea id="editor" placeholder="Enter your grading rubric in markdown format...
-
-Example:
-- Central claim: 
-	- (2) Clearly stated at the beginning of the text gives a clear direction toward the central claim.
-	- (1) Clearly stated, but buried too far into the text.
-	- (0) Implicit, ambiguous, or absent
-- Premises - Relevant: Are the premises relevant to the claim?
-	- (2) Most or all premises are clearly relevant.
-	- (1) About half of the premises are relevant."></textarea>
+                <div id="editor"></div>
             </div>
             
             <div class="preview-pane">
@@ -268,7 +357,25 @@ Example:
         </div>
     </div>
 
+    <script src="js/rubric-text-editor.js"></script>
     <script>
+        const editor = RubricTextEditor.create(document.getElementById('editor'), {
+            placeholder: `Enter your grading rubric in markdown format...
+
+Example:
+- Central claim: 
+\t- (2) Clearly stated at the beginning of the text gives a clear direction toward the central claim.
+\t- (1) Clearly stated, but buried too far into the text.
+\t- (0) Implicit, ambiguous, or absent
+- Premises - Relevant: Are the premises relevant to the claim?
+\t- (2) Most or all premises are clearly relevant.
+\t- (1) About half of the premises are relevant.`,
+            onChange: () => {
+                updatePreview();
+                scheduleAutoSave();
+            }
+        });
+
         function parseMarkdownRubric(markdownText) {
             const lines = markdownText.split('\n');
             const rubric = [];
@@ -288,7 +395,7 @@ Example:
                     
                     // Start new criterion
                     currentCriterion = {
-                        name: line.substring(2).replace(':', '').trim(),
+                        name: line.substring(2).replace(/:(?!\/\/)/, '').trim(), // first colon, but not the one of a URL
                         options: []
                     };
                 }
@@ -339,7 +446,7 @@ Example:
 
                 html += `<div class="criterion-header" onclick="toggleCriterion(${index})">`;
                 html += `<span class="fold-triangle" id="triangle-${index}">▼</span>`;
-                html += `<span class="criterion-name">${escapeHtml(criterion.name)}</span>`;
+                html += `<span class="criterion-name">${RubricTextEditor.renderInline(criterion.name)}</span>`;
                 html += `<span class="criterion-score" id="score-${index}" style="display: none;">${maxScore} pts</span>`;
                 html += `<span class="criterion-summary" id="summary-${index}" style="display: none;"></span>`;
                 html += `</div>`;
@@ -348,7 +455,7 @@ Example:
                 criterion.options.forEach(option => {
                     html += `<div class="option">`;
                     html += `<span class="score-badge">${option.score}</span>`;
-                    html += `${escapeHtml(option.text)}`;
+                    html += `${RubricTextEditor.renderInline(option.text)}`;
                     html += `</div>`;
                 });
                 html += `</div>`;
@@ -398,7 +505,7 @@ Example:
                 summary.style.display = 'inline-block';
                 
                 // Calculate and display percentage
-                const markdownText = document.getElementById('editor').value;
+                const markdownText = editor.getValue();
                 const rubric = parseMarkdownRubric(markdownText);
                 const percentage = calculateCriterionPercentage(index, rubric);
                 summary.textContent = percentage;
@@ -412,7 +519,7 @@ Example:
             const summaries = document.querySelectorAll('.criterion-summary');
             
             // Parse rubric for percentage calculations
-            const markdownText = document.getElementById('editor').value;
+            const markdownText = editor.getValue();
             const rubric = parseMarkdownRubric(markdownText);
             
             triangles.forEach(triangle => triangle.classList.add('collapsed'));
@@ -434,7 +541,7 @@ Example:
         // Local Storage Functions
         function saveToLocalStorage() {
             try {
-                const markdownText = document.getElementById('editor').value;
+                const markdownText = editor.getValue();
                 
                 // Store current folded state
                 const foldedStates = {};
@@ -479,7 +586,7 @@ Example:
                 const rubricData = JSON.parse(saved);
                 
                 // Load the markdown content
-                document.getElementById('editor').value = rubricData.markdown;
+                editor.setValue(rubricData.markdown);
                 updatePreview();
                 
                 // Restore folded states if they exist
@@ -499,7 +606,7 @@ Example:
                                     summary.style.display = 'inline-block';
                                     
                                     // Recalculate percentage
-                                    const markdownText = document.getElementById('editor').value;
+                                    const markdownText = editor.getValue();
                                     const rubric = parseMarkdownRubric(markdownText);
                                     const percentage = calculateCriterionPercentage(parseInt(index), rubric);
                                     summary.textContent = percentage;
@@ -551,15 +658,11 @@ Example:
             }
         }
 
-        // Auto-save functionality (optional)
-        function enableAutoSave() {
-            let autoSaveTimeout;
-            document.getElementById('editor').addEventListener('input', function() {
-                clearTimeout(autoSaveTimeout);
-                autoSaveTimeout = setTimeout(() => {
-                    saveToLocalStorage();
-                }, 2000); // Auto-save 2 seconds after last change
-            });
+        // Auto-save 2 seconds after the last change
+        let autoSaveTimeout;
+        function scheduleAutoSave() {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = setTimeout(saveToLocalStorage, 2000);
         }
 
         // Load saved rubric on page load
@@ -568,7 +671,7 @@ Example:
                 const saved = localStorage.getItem('grading-rubric');
                 if (saved) {
                     const rubricData = JSON.parse(saved);
-                    document.getElementById('editor').value = rubricData.markdown;
+                    editor.setValue(rubricData.markdown, false);
                     updatePreview();
                     
                     // Restore folded states
@@ -587,7 +690,7 @@ Example:
                                         score.style.display = 'inline-block';
                                         summary.style.display = 'inline-block';
                                         
-                                        const markdownText = document.getElementById('editor').value;
+                                        const markdownText = editor.getValue();
                                         const rubric = parseMarkdownRubric(markdownText);
                                         const percentage = calculateCriterionPercentage(parseInt(index), rubric);
                                         summary.textContent = percentage;
@@ -645,7 +748,7 @@ Example:
 
         async function copyForPages(evt) {
             const btn = evt && evt.currentTarget;
-            const { html, items } = markdownBulletsToHtml(document.getElementById('editor').value);
+            const { html, items } = markdownBulletsToHtml(editor.getValue());
             if (!items.length) {
                 alert('Nothing to copy: the editor is empty.');
                 return;
@@ -685,7 +788,7 @@ Example:
         }
 
         function updatePreview() {
-            const markdownText = document.getElementById('editor').value;
+            const markdownText = editor.getValue();
             const rubric = parseMarkdownRubric(markdownText);
             
             // Store current folded state before updating
@@ -719,29 +822,6 @@ Example:
             });
         }
 
-        // Handle tab key in editor
-        document.getElementById('editor').addEventListener('keydown', function(e) {
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                
-                const textarea = e.target;
-                const start = textarea.selectionStart;
-                const end = textarea.selectionEnd;
-                
-                // Insert tab character at cursor position
-                textarea.value = textarea.value.substring(0, start) + '\t' + textarea.value.substring(end);
-                
-                // Move cursor after the inserted tab
-                textarea.selectionStart = textarea.selectionEnd = start + 1;
-                
-                // Update preview
-                updatePreview();
-            }
-        });
-
-        // Initialize
-        document.getElementById('editor').addEventListener('input', updatePreview);
-        
         // Set initial content
         const initialContent = `- Central claim: 
 \t- (2) Clearly stated at the beginning of the text gives a clear direction toward the central claim.
@@ -751,11 +831,10 @@ Example:
 \t- (2) Most or all premises are clearly relevant.
 \t- (1) About half of the premises are relevant.`;
 
-        document.getElementById('editor').value = initialContent;
+        editor.setValue(initialContent, false);
         updatePreview();
 
         loadOnStartup();
-        enableAutoSave();
     </script>
 <footer style="text-align:center;color:#999;font-size:0.75rem;padding:1rem;">
   Created by <a href="https://chatw.ch"  style="color:#999;">Chat Wacharamanotham</a>. <a href="https://github.com/chatchavan/grading_rubric_tools" style="color:#999;">Source on Github</a>

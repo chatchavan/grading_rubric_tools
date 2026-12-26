@@ -7,7 +7,9 @@
 | `rubric_grader.html` | Main app shell — markup only, no inline JS or CSS |
 | `rubric_grader.css` | All styles, sectioned by feature area |
 | `js/` | JavaScript modules (load-order matters; see below) |
-| `rubric_editor.html` | Standalone rubric authoring tool (separate app) |
+| `rubric_editor.html` | Standalone rubric authoring tool (separate app; loads only `js/rubric-text-editor.js`) |
+| `editor-src/` | Source of the rubric editor's text editor and inline Markdown rendering (CodeMirror 6, based on the Notes panel of `discussion-exam-processor`) |
+| `Ω build rubric editor.command` | Bundles `editor-src/` into `js/rubric-text-editor.js` |
 
 ## JS files (`js/`) — load order and responsibilities
 
@@ -26,6 +28,8 @@ Files must be loaded in this order (each depends on the ones above it):
 | 9 | `sync.js` | §5 | `WINDOW_ID` (sessionStorage UUID); `acquireLock` / `releaseLock` / `writeLock` / `startHeartbeat` / `stopHeartbeat`; `setReadOnly` / `disableGradingInputs` / `takeOverEditing`; `storage` event listener for cross-window sync (registry changes, lock revocation, per-project data updates). |
 | 10 | `modals.js` | §7, §2.2 | `openModal` / `closeModal` / `modalSelAll`; export modal (`populateExportList`, `doExport`); import modal (`onImportFileChange`, `populateImportList`, `doImport`); edit-project modal (`openEditProjectModal`, `saveProjectEdit`); `showToast`. |
 | 11 | `app.js` | — | App entry point: `DOMContentLoaded` init sequence (`initProjects` → `initializeFromLocalStorage` → `initializeRubric` → `loadStudentData` → `acquireLock` → `renderProjectList`); `clearGradingData` / `doClearGradingData` (§2.3 — students only, keeps rubric); debounced `input` listeners for `studentName` and `studentNotes` (§5.2, 400 ms). |
+
+`js/rubric-text-editor.js` is **generated**: edit `editor-src/`, then run the build command (tests: `cd editor-src && npm test`) and commit the result. It is a classic script (global `RubricTextEditor`), so the page still works from `file://`.
 
 ## Key architectural notes
 

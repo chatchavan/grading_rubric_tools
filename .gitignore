@@ -2,3 +2,5 @@
 # For OS X
 .DS_Store
 
+# Build dependencies of the text editor
+node_modules/
