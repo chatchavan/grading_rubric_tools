@@ -111,6 +111,116 @@ function downloadMarkdownZip() {
     );
 }
 
+// ── Formatted text in PDFs ────────────────────────────────────────────────────
+
+// Inline Markdown → runs of equally formatted text: [{ text, bold, italic, code, strike, url }]
+function markdownRuns(markdownText) {
+    const root = document.createElement('template');
+    root.innerHTML = RubricTextEditor.renderInline(markdownText); // escaped HTML
+    const runs = [];
+    (function walk(node, style) {
+        node.childNodes.forEach(child => {
+            if (child.nodeType === Node.TEXT_NODE) {
+                runs.push({ ...style, text: child.data });
+                return;
+            }
+            const add = {
+                STRONG: { bold: true }, EM: { italic: true }, CODE: { code: true }, S: { strike: true },
+                A: { url: child.getAttribute('href') }
+            }[child.tagName];
+            walk(child, { ...style, ...add });
+        });
+    })(root.content, {});
+    return runs;
+}
+
+function setRunFont(doc, run) {
+    const style = (run.bold ? 'bold' : '') + (run.italic ? 'italic' : '');
+    doc.setFont(run.code ? 'courier' : 'helvetica', style || 'normal');
+}
+
+// Wraps inline Markdown to maxWidth at the current font size. Each line is a list of runs with their widths.
+function layoutMarkdown(doc, markdownText, maxWidth, base = {}) {
+    const mmPerUnit = doc.getFontSize() / doc.internal.scaleFactor;
+    const measure = (run, text) => {
+        setRunFont(doc, run);
+        // No kerning, because doc.text() does not apply it. jsPDF's Helvetica widths are rounded about 0.6 % too
+        // small, which would eat into the blank before the next run on a long line.
+        const units = doc.getStringUnitWidth(text, { font: doc.internal.getFont(), doKerning: false });
+        return units * mmPerUnit * (run.code ? 1 : 1.006);
+    };
+    const widthOf = pieces => pieces.reduce((sum, p) => sum + p.width, 0);
+    const lines = [[]];
+    let word = [];   // pieces without a blank between them; formatting can change inside a word
+    let blank = null;
+
+    const append = piece => {
+        const line = lines[lines.length - 1];
+        const last = line[line.length - 1];
+        if (last && last.run === piece.run) {
+            last.text += piece.text;
+            last.width = measure(last.run, last.text);
+        } else {
+            line.push({ ...piece });
+        }
+    };
+    const flushWord = () => {
+        if (!word.length) return;
+        const line = lines[lines.length - 1];
+        if (line.length) {
+            if (widthOf(line) + (blank ? blank.width : 0) + widthOf(word) > maxWidth) lines.push([]);
+            else if (blank) append(blank);
+        }
+        word.forEach(piece => {
+            if (widthOf(lines[lines.length - 1]) + piece.width <= maxWidth) { append(piece); return; }
+            // a word longer than a line: break it anywhere
+            for (const ch of piece.text) {
+                const width = measure(piece.run, ch);
+                const current = lines[lines.length - 1];
+                if (current.length && widthOf(current) + width > maxWidth) lines.push([]);
+                append({ run: piece.run, text: ch, width });
+            }
+        });
+        word = [];
+        blank = null;
+    };
+
+    markdownRuns(markdownText).forEach(r => {
+        const run = { ...base, ...r };
+        r.text.split(/(\s+)/).forEach(text => {
+            if (!text) return;
+            if (/^\s/.test(text)) {
+                flushWord();
+                blank = { run, text: ' ', width: measure(run, ' ') };
+            } else {
+                word.push({ run, text, width: measure(run, text) });
+            }
+        });
+    });
+    flushWord();
+    return lines;
+}
+
+// Draws the lines of layoutMarkdown. x is the left edge, or the middle with { center: true }.
+function drawMarkdownLines(doc, lines, x, y, lineHeight, { center = false } = {}) {
+    const size = doc.getFontSize() * 0.3528; // mm
+    lines.forEach((line, i) => {
+        const baseline = y + i * lineHeight;
+        let left = center ? x - line.reduce((sum, p) => sum + p.width, 0) / 2 : x;
+        line.forEach(({ run, text, width }) => {
+            setRunFont(doc, run);
+            doc.text(text, left, baseline);
+            if (run.strike) {
+                doc.setDrawColor(doc.getTextColor());
+                doc.setLineWidth(0.2);
+                doc.line(left, baseline - size * 0.25, left + width, baseline - size * 0.25);
+            }
+            if (run.url) doc.link(left, baseline - size * 0.8, width, size, { url: run.url });
+            left += width;
+        });
+    });
+}
+
 function downloadPDFZip() {
     if (typeof window.jspdf === 'undefined') {
         alert('PDF library is still loading. Please try again in a moment.');
@@ -188,14 +298,7 @@ function downloadPDFZip() {
             doc.setFillColor(...rgb('#495057'));
             doc.roundedRect(ML, y, CW, hH, 2, 2, 'F');
             doc.setTextColor(255, 255, 255);
-            doc.setFont('helvetica', 'bold');
-            headLines.forEach((line, li) => doc.text(line, ML + 4, y + 6.5 + li * 4.5));
-            if (descLines.length) {
-                doc.setFont('helvetica', 'normal');
-                descLines.forEach((line, li) =>
-                    doc.text(line, ML + 4, y + 6.5 + (headLines.length + li) * 4.5)
-                );
-            }
+            drawMarkdownLines(doc, [...headLines, ...descLines], ML + 4, y + 6.5, 4.5);
             y += hH + 1;
         }
 
@@ -206,11 +309,8 @@ function downloadPDFZip() {
             // Measure header — split bold head and lighter description
             doc.setFontSize(10);
             const { head, description } = parseCriterionName(criterion.name);
-            doc.setFont('helvetica', 'bold');
-            const headLines = doc.splitTextToSize(head, CW - 8);
-            const descLines = description
-                ? (doc.setFont('helvetica', 'normal'), doc.splitTextToSize(description, CW - 8))
-                : [];
+            const headLines = layoutMarkdown(doc, head, CW - 8, { bold: true });
+            const descLines = description ? layoutMarkdown(doc, description, CW - 8) : [];
             const hH = (headLines.length + descLines.length) * 5 + 5;
 
             if (isColumnLayout) {
@@ -221,11 +321,8 @@ function downloadPDFZip() {
 
                 // Measure tallest option text so all columns share one height
                 doc.setFontSize(8);
-                let maxLines = 1;
-                criterion.options.forEach(opt => {
-                    const ls = doc.splitTextToSize(opt.text, colW - 6);
-                    if (ls.length > maxLines) maxLines = ls.length;
-                });
+                const optLines = criterion.options.map(opt => layoutMarkdown(doc, opt.text, colW - 6));
+                const maxLines = Math.max(1, ...optLines.map(ls => ls.length));
 
                 const lineH8   = 8 * 0.3528 * 1.15;   // ≈ 3.25 mm/line at 8 pt
                 const badgeH   = 7;
@@ -259,12 +356,10 @@ function downloadPDFZip() {
                     doc.setTextColor(...(isSelected ? rgb('#007bff') : [255, 255, 255]));
                     doc.text(String(option.score), colX + colW / 2, y + 4 + badgeH - 2.2, { align: 'center' });
 
-                    doc.setFont('helvetica', 'normal');
                     doc.setFontSize(8);
                     doc.setTextColor(...(isSelected ? [255, 255, 255] : [50, 50, 50]));
-                    const oLines = doc.splitTextToSize(option.text, colW - 6);
                     const textY  = y + 4 + badgeH + innerGap + 3;
-                    doc.text(oLines, colX + colW / 2, textY, { align: 'center' });
+                    drawMarkdownLines(doc, optLines[oi], colX + colW / 2, textY, lineH8, { center: true });
                 });
 
                 y += colH + 4;
@@ -274,7 +369,7 @@ function downloadPDFZip() {
                 // Pre-measure every option so we can guard once for the whole criterion
                 doc.setFontSize(9);
                 const optSizes = criterion.options.map(opt => {
-                    const oLines = doc.splitTextToSize(opt.text, CW - 22);
+                    const oLines = layoutMarkdown(doc, opt.text, CW - 22);
                     return { oLines, oH: Math.max(10, oLines.length * 4 + 6) };
                 });
                 const totalOptH = optSizes.reduce((sum, { oH }) => sum + oH + 2, 0);
@@ -304,11 +399,10 @@ function downloadPDFZip() {
                     doc.setTextColor(...(isSelected ? rgb('#007bff') : [255, 255, 255]));
                     doc.text(String(option.score), ML + 7, y + oH/2 + 1.2, { align: 'center' });
 
-                    doc.setFont('helvetica', 'normal');
                     doc.setFontSize(9);
                     doc.setTextColor(...(isSelected ? [255, 255, 255] : [50, 50, 50]));
                     const tY = y + (oH - oLines.length * 4) / 2 + 3.5;
-                    doc.text(oLines, ML + 15, tY);
+                    drawMarkdownLines(doc, oLines, ML + 15, tY, 9 * 0.3528 * 1.15);
 
                     y += oH + 2;
                 });
@@ -321,6 +415,7 @@ function downloadPDFZip() {
         const studentNotes = (student.notes || '').trim();
         if (studentNotes) {
             doc.setFontSize(9);
+            doc.setFont('helvetica', 'normal'); // measured with the font it is drawn in
             const noteLines = doc.splitTextToSize(studentNotes, CW - 8);
             const noteLabelH = 7;
             const noteBodyH  = noteLines.length * 4 + 6;
